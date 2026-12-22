@@ -1,0 +1,12 @@
+# environment
+.venv/
+
+# dataset mentah (terlalu besar untuk GitHub)
+data/raw/*.csv.gz
+
+# cache python
+__pycache__/
+*.pyc
+
+# hasil eksperimen lokal
+mlruns/
