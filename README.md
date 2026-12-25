@@ -77,21 +77,7 @@ Seluruh angka di bawah ini dihitung langsung dari data mentah di [notebooks/01_b
 
 ---
 
-## 4. Peta Jalan & Status Progress
-
-| Fase | Fokus Pekerjaan | Status |
-| :--- | :--- | :---: |
-| **Fase 0** | Setup lingkungan Python (`.venv`), `.gitignore`, repositori GitHub | ✅ Selesai |
-| **Fase 1** | Bedah `Inlet_Air_Temp`: struktur, integritas waktu, 1 node, 1 rack, 3.312 node (*chunking*), pola temporal | ✅ Selesai |
-| **Fase 2** | Bedah `Outlet` & `Power`: keselarasan 3 file, $\Delta T$, korelasi spasial/temporal, RoC, & *rolling window* | ✅ Selesai |
-| **Fase 3** | Baseline deteksi: Rule Layer terkalibrasi + **Isolation Forest** + evaluasi (Precision, Recall, F1) | 🔜 Berikutnya |
-| **Fase 4** | Deep Learning: **LSTM Autoencoder / Forecasting** + perbandingan performa baseline vs DL | ⏳ Rencana |
-| **Fase 5** | Telemetry Simulator Python + injeksi skenario anomali berlabel (CRAC, *airflow blockage*, *sensor spike*) | ⏳ Rencana |
-| **Fase 6** | Deployment produk: **FastAPI** scoring service + **Next.js** rack heatmap dashboard + Docker | ⏳ Rencana |
-
----
-
-## 5. Struktur Repositori
+## 4. Struktur Repositori
 
 ```text
 thermalguard-dc-anomaly-detection/
@@ -108,7 +94,7 @@ thermalguard-dc-anomaly-detection/
 
 ---
 
-## 6. Cara Menjalankan Secara Lokal
+## 5. Cara Menjalankan Secara Lokal
 
 1. **Clone repositori & aktifkan virtual environment:**
    ```bash
@@ -127,7 +113,7 @@ thermalguard-dc-anomaly-detection/
 
 ---
 
-## 7. Referensi & Lisensi Data
+## 6. Referensi & Lisensi Data
 
 - **Dataset Utama:** HazardNet / Marconi A2 Thermal & Power Telemetry — [Zenodo DOI 10.5281/zenodo.10050368](https://zenodo.org/records/10050368) (Lisensi CC BY 4.0) · [GitHub HazardNet](https://github.com/MSKazemi/HazardNet).
 - **Standar Acuan:** ASHRAE TC 9.9 Thermal Guidelines for Data Processing Environments (rekomendasi inlet 18–27 °C, laju perubahan suhu maks 5 °C/15 menit).
