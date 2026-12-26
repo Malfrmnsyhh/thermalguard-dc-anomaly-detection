@@ -65,36 +65,63 @@ Seluruh angka di bawah ini dihitung langsung dari data mentah di [notebooks/01_b
 
 ---
 
-## 3. Implikasi Langsung ke Desain Model ML
+## 3. Hasil Pemodelan & Benchmark Deteksi Anomali (Fase 3 & Fase 4)
+
+Seluruh model dievaluasi secara adil (*apples-to-apples*) pada node `r065c01s01` dengan **Time-Based Split** (**Train:** Jan–Okt 2019, `41.760` baris normal | **Test:** Nov–Des 2019, `8.743` baris) yang disuntikkan **3 skenario kegagalan DC Ops nyata** (total `78` titik anomali = `0,89%`):
+- **`crac_failure` (36 step / 6 jam):** AC ruangan melemah pelan (`inlet`, `outlet`, dan rata-rata rack naik `+1 → +6 °C`).
+- **`airflow_blockage` (36 step / 6 jam):** kipas macet / aliran udara tersumbat (`inlet` & `power` normal, `outlet` +8 °C).
+- **`sensor_spike` (6 step / 1 jam):** lonjakan error sensor mendadak (`inlet` +7 °C).
+
+### Papan Skor 6 Pendekatan (Data Ujian Identik)
+
+| Model / Arsitektur | Precision | Recall | F1-Score | FAR | `crac_failure` | `airflow_blockage` | `sensor_spike` |
+| :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| **1. Rule Layer (`Inlet`)** | `0,538` | `0,090` | `0,154` | **`0,07%`** | `2,8%` | `0,0%` | **`100,0%`** |
+| **2. LSTM Autoencoder (36 step, CUDA)** | `0,099` | `0,346` | `0,153` | `2,86%` | `0,0%` | `58,3%` | **`100,0%`** |
+| **3. LSTM Forecaster (Horizon 3h, CUDA)** | `0,148` | `0,397` | `0,216` | `2,07%` | `0,0%` | `69,4%` | **`100,0%`** |
+| **4. Isolation Forest v1 (suhu mentah)** | `0,286` | `0,385` | `0,328` | `0,87%` | `0,0%` | `66,7%` | **`100,0%`** |
+| **5. Isolation Forest v2 (fitur adaptif)** | `0,493` | `0,474` | `0,484` | `0,44%` | `0,0%` | **`86,1%`** | **`100,0%`** |
+| **6. ThermalGuard Hybrid (Node IsoForest v2 + Rack CRAC Monitor)** | **`0,596`** | **`0,718`** | **`0,651`** | **`0,44%`** | **`52,8%`** | **`86,1%`** | **`100,0%`** |
+
+### Temuan Kunci Pemodelan (Detail di [03_baseline_rule_isoforest.ipynb](notebooks/03_baseline_rule_isoforest.ipynb) & [04_lstm_autoencoder.ipynb](notebooks/04_lstm_autoencoder.ipynb))
+- **Feature Engineering Adaptif Memotong *False Positive* 50%:** Error analysis pada Isolation Forest v1 mengungkap 50 dari 75 FP muncul di Desember akibat *regime shift* `+3,5 °C`. Mengganti suhu absolut dengan deviasi relatif 24 jam (`inlet_dev_24h`, `outlet_dev_24h`, `delta_t_dev_24h`) dan `roc_3h` menurunkan FP dari `75 → 38` (`FAR = 0,44%`) serta menaikkan F1 dari `0,328 → 0,484`.
+- **Perbandingan Jujur Deep Learning vs ML Klasik (RTX 3050 CUDA):** `LSTM Forecaster` (memprediksi 3 jam ke depan tanpa "menyontek" frame sekarang) mengalahkan `LSTM Autoencoder` (`F1: 0,216` vs `0,153`), namun keduanya masih di bawah `Isolation Forest v2` (`0,484`) di level 1 node karena fluktuasi jadwal job HPC bersifat acak (*high irreducible noise*).
+- **Terobosan Arsitektur Multi-Level (*Node + Rack*):** `CRAC Failure` selalu lolos di level 1 node karena tertelan *noise* individu (`std = 2,48 °C`). Dengan menambahkan **Rack CRAC Monitor** pada rata-rata 72 node (`rack_dev_24h > 3,06 °C`), *noise* acak saling menghapus sehingga **`crac_failure` melompat dari `0% → 52,8%` dengan `0` tambahan *False Positive*** — mendorong **ThermalGuard Hybrid** mencapai **`F1 = 0,651`** (>4× baseline Rule Layer) dan **100% deteksi pada level *event* (3/3 skenario)**!
+
+---
+
+## 4. Implikasi Langsung ke Desain Model ML
 
 | Hasil Pembedahan Data | Keputusan Desain Engineering & ML |
 | :--- | :--- |
 | Rentang suhu normal antar-node ~18 °C | Normalisasi & *baseline* wajib **per node**, bukan ambang global |
 | Stratifikasi vertikal (+8 °C) & beda antar-rack (~5 °C) | Parsing `rack`, `chassis`, `slot` dan selisih terhadap tetangga rack menjadi fitur wajib |
-| *Regime shift* +3,5 °C di Nov–Des | Evaluasi wajib memakai **time-based train/test split** (hindari *data leakage*) & fitur adaptif |
-| Hubungan $P \leftrightarrow \Delta T$ non-linear + inersia termal | Gunakan **Isolation Forest** (non-linear multivariat) & **LSTM** (memori temporal) |
-| $\sigma_{\text{roll}} \approx 0$ memicu *false alarm* | Gunakan $T - \mu_{\text{roll}}$ atau $\max(\sigma_{\text{roll}}, \sigma_{\min})$ di Rule Layer & fitur ML |
+| *Regime shift* +3,5 °C di Nov–Des | Evaluasi wajib memakai **time-based train/test split** (hindari *data leakage*) & fitur deviasi adaptif 24 jam |
+| Hubungan $P \leftrightarrow \Delta T$ non-linear & job HPC acak | **Isolation Forest v2** paling efektif & ringan untuk anomali lokal multivariat di level node |
+| Anomali fasilitas (`CRAC Failure`) tenggelam di *noise* 1 node | Gunakan deteksi **multi-level (Node + Rack)** agar *noise* 72 node saling menghilangkan |
 
 ---
 
-## 4. Struktur Repositori
+## 5. Struktur Repositori
 
 ```text
 thermalguard-dc-anomaly-detection/
 ├── data/
-│   └── raw/                         # Dataset Marconi A2 .csv.gz (di-ignore Git, ~1 GB)
+│   └── raw/                               # Dataset Marconi A2 .csv.gz (di-ignore Git, ~1 GB)
 ├── notebooks/
-│   ├── 01_bedah_inlet.ipynb         # Fase 1: EDA lengkap Inlet (1 node → 3.312 node + temporal)
-│   └── 02_bedah_outlet_power.ipynb  # Fase 2: EDA Outlet & Power, Delta-T, korelasi, RoC, rolling
-├── ThermalGuard-README.md           # Catatan perencanaan & diskusi arsitektur internal
-├── requirements.txt                 # Dependensi Python
+│   ├── 01_bedah_inlet.ipynb               # Fase 1: EDA lengkap Inlet (1 node → 3.312 node + temporal)
+│   ├── 02_bedah_outlet_power.ipynb        # Fase 2: EDA Outlet & Power, Delta-T, korelasi, RoC, rolling
+│   ├── 03_baseline_rule_isoforest.ipynb   # Fase 3: Rule Layer vs Isolation Forest v1/v2 + error analysis
+│   └── 04_lstm_autoencoder.ipynb          # Fase 4: LSTM Autoencoder & Forecaster (CUDA) + ThermalGuard Hybrid
+├── ThermalGuard-README.md                 # Catatan perencanaan & diskusi arsitektur internal
+├── requirements.txt                       # Dependensi Python (termasuk scikit-learn & PyTorch CUDA)
 ├── .gitignore
 └── README.md
 ```
 
 ---
 
-## 5. Cara Menjalankan Secara Lokal
+## 6. Cara Menjalankan Secara Lokal
 
 1. **Clone repositori & aktifkan virtual environment:**
    ```bash
@@ -103,17 +130,17 @@ thermalguard-dc-anomaly-detection/
    python -m venv .venv
    # Windows PowerShell:
    .\.venv\Scripts\Activate.ps1
-   pip install -r requirements.txt
+   pip install --extra-index-url https://download.pytorch.org/whl/cu126 -r requirements.txt
    ```
 2. **Unduh dataset mentah** dari Zenodo ([HazardNet / Marconi A2](https://zenodo.org/records/10050368), CC BY 4.0) dan letakkan ketiga file `.csv.gz` berikut di folder `data/raw/` (tidak perlu diekstrak):
    - `Marconi_A2_Inlet_Air_Temp.csv.gz`
    - `Marconi_A2_Outlet_Air_Temp.csv.gz`
    - `Marconi_A2_Power_Consumption.csv.gz`
-3. **Buka notebook EDA** di Jupyter / VS Code (`notebooks/01_bedah_inlet.ipynb` dan `notebooks/02_bedah_outlet_power.ipynb`) menggunakan kernel `.venv`.
+3. **Buka notebook eksperimen** di Jupyter / VS Code (`notebooks/01` hingga `notebooks/04`) menggunakan kernel `.venv`.
 
 ---
 
-## 6. Referensi & Lisensi Data
+## 7. Referensi & Lisensi Data
 
 - **Dataset Utama:** HazardNet / Marconi A2 Thermal & Power Telemetry — [Zenodo DOI 10.5281/zenodo.10050368](https://zenodo.org/records/10050368) (Lisensi CC BY 4.0) · [GitHub HazardNet](https://github.com/MSKazemi/HazardNet).
 - **Standar Acuan:** ASHRAE TC 9.9 Thermal Guidelines for Data Processing Environments (rekomendasi inlet 18–27 °C, laju perubahan suhu maks 5 °C/15 menit).
